@@ -69,6 +69,48 @@ Note that in this example the value given for the write address is just the PIO 
 which we are sending the data. This works because PIO state machines present the buffer protocol,
 allowing direct access to their data FIFO registers.
 
+.. _rp2.DMA.adc:
+
+ADC capture using DMA
+^^^^^^^^^^^^^^^^^^^^^
+
+On RP2040 and RP2350, pass a :class:`machine.ADC` object as the :class:`rp2.DMA` 
+read target to capture a batch of samples from the channel and sample rate 
+configured at the :class:`machine.ADC` object::
+
+    import array
+    import machine
+    import rp2
+
+    adc = machine.ADC(26, sample_ns=50_000)
+    samples = array.array("H", [0] * 1024)
+    dma = rp2.DMA()
+
+    try:
+        dma.config(
+            read=adc,
+            write=samples,
+            count=len(samples),
+            trigger=True
+        )
+        while dma.active():
+            pass
+    finally:
+        dma.close()
+
+
+Transfers are paced by the ADC FIFO at the sampling time requested for ``adc``
+and do not use an :class:`rp2.DMATimer`. The ADC is reserved for the duration of a capture; 
+calling :meth:`machine.ADC.read_u16` while active raises ``OSError(EBUSY)``.
+
+On completion, the DMA stops the ADC, clears the FIFO, and scales captured
+values in ``write`` to the 0–65535 range used by :meth:`machine.ADC.read_u16`.
+This cleanup runs before any completion IRQ callback and before
+:meth:`rp2.DMA.active` returns ``False``. Calling ``dma.active(False)`` or
+:meth:`rp2.DMA.close` aborts an in-progress capture, clears the FIFO, and
+scales the samples written so far.
+
+
 Constructor
 -----------
 
@@ -87,6 +129,7 @@ Methods
     - *read*: The address from which the DMA controller will start reading data or
       an object that will provide data to be read. It can be an integer or any
       object that supports the buffer protocol.
+      You may also pass a :class:`machine.ADC` instance :ref:`managed ADC capture <rp2.DMA.adc>`.
     - *write*: The address to which the DMA controller will start writing or an
       object into which data will be written. It can be an integer or any object
       that supports the buffer protocol.
